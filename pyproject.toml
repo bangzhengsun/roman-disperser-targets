@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "roman-disperser-targets"
+version = "0.1.0"
+description = "Roman WFI grism: sky positions -> decontaminated 2D/1D spectra, stacks and redshifts (targets mode of the Roman Disperser forward-model pipeline)"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+  "numpy", "scipy", "pandas", "pyarrow", "astropy", "asdf", "zarr",
+  "matplotlib", "jax>=0.11.2,<0.12", "jaxlib>=0.11.2,<0.12", "stpsf",
+  # roman_disperser (private, GRS PIT) is NOT on PyPI: install it from a checkout of
+  # https://github.com/roman-grs-pit/roman_disperser at or after commit d283a67 (2026-11-07, SCA-local trace).
+]
+
+[tool.setuptools]
+packages = ["rdt"]
+
+[tool.setuptools.package-data]
+rdt = ["data/*.npz"]

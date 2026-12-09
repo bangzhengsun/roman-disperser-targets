@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+# run-directory products and caches (never in the repo)
+targets_out*/
+unit_bases/
+mask_cache/
+stpsf_cache/
+r3_sources_*.parquet
+empirical_profiles_*.npz
+targets_win_*.parquet
+*_located.parquet
+*_windows.parquet
+*.log
+xmm_out/
