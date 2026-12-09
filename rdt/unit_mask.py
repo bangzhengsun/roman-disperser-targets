@@ -5,7 +5,7 @@ import os, numpy as np, asdf
 NX=4088
 def base_mask(ROOT,E,SCA):
     x0c,y0c,x1c,y1c=0,0,NX,NX; ny,nx=NX,NX
-    with asdf.open(__import__("forward_star").l2_path(E,SCA,ROOT),lazy_load=True,memmap=True,ignore_missing_extensions=True) as af:
+    with asdf.open(__import__("rdt.forward_star",fromlist=["l2_path"]).l2_path(E,SCA,ROOT),lazy_load=True,memmap=True,ignore_missing_extensions=True) as af:
         r=af.tree["roman"]; d=np.asarray(r["data"][y0c:y1c,x0c:x1c],np.float64).ravel(); e=np.asarray(r["err"][y0c:y1c,x0c:x1c],np.float64).ravel(); dq=np.asarray(r["dq"][y0c:y1c,x0c:x1c]).ravel()
         # Persistence: real data carry romancal's PERSISTENCE bit (32); this simulation does not set it, but the
         # romanisim block lists the affected pixels (SIMULATION-ONLY metadata). Diffuse persistence blobs from a
