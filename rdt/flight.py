@@ -3,13 +3,11 @@
 Layout: ``RDT_DATA_ROOT`` holds the L2 files ``<E>_wfi<nn>_grism_cal.asdf`` (flat, or one directory per exposure).
 An exposure id ``E`` is the 25-character ``r<program:5><plan:2><pass:3><segment:3><observation:3><visit:3>_<exposure:4>``.
 
-Pointing. The v0.8 optical model takes (ra, dec, PA) of the WFI_CEN aperture. The L2 headers give
-``meta.pointing.target_ra / target_dec`` (target_aperture WFI_CEN) and ``pa_aperture``; PA = pa_aperture + 60 (the same
-convention as the XMM-LSS simulation's WFICENPA). ``wcsinfo.roll_ref`` is the local V3 PA at each SCA's reference
-pixel and must NOT be used. With the header pointing the model misses the flight traces by tens of pixels, differently
-on each SCA (A3128, 2026-12: -16..-52 px across the dispersion, +60 px along it), so every unit (exposure, SCA) gets
-its own *effective pointing* from ``rdt.align`` (table ``align.parquet`` in the work directory). ``unit_pointing``
-returns it and falls back to the header pointing (with a warning) when the unit has not been aligned.
+Pointing. The optical model takes (ra, dec, PA) of the WFI_CEN aperture: ``meta.pointing.target_ra / target_dec``
+(target_aperture WFI_CEN) and PA = ``pa_aperture``. ``wcsinfo.roll_ref`` is the local V3 PA at each SCA's reference pixel
+and must NOT be used. With the header pointing the traces are off by ~1 px, so every unit (exposure, SCA) gets its own
+*effective pointing* from ``rdt.align`` (table ``align_poly.parquet`` in the work directory, or the one shipped with the
+package). ``unit_pointing`` returns it and falls back to the header pointing (with a warning) for an unaligned unit.
 
 Catalogue and imaging. Instead of per-skycell L4 catalogues and L3 coadds, flight mode uses ONE source catalogue
 (``RDT_CATALOG``, parquet; columns ra, dec, segment_flux [nJy, mag = 31.4 - 2.5 log10], fluxfrac_radius_50 [arcsec],
@@ -24,17 +22,11 @@ CATALOG = os.environ.get("RDT_CATALOG", "")
 IMAGE = os.environ.get("RDT_IMAGE", "")
 IMAGE_WHT = os.environ.get("RDT_IMAGE_WHT", "")
 IMAGE_ERR = os.environ.get("RDT_IMAGE_ERR", "")
-from rdt import geometry as _G
-BACKEND = _G.backend_name()
-# v0.8 takes PA = pa_aperture + 60; the 2026-12 flight model ("poly") takes pa_aperture itself. Effective pointings and
-# the header cache are model-specific, so each backend has its own files.
-PA_OFFSET = 60.0 if BACKEND == "v0.8" else 0.0
-_SFX = "" if BACKEND == "v0.8" else "_poly"
-ALIGN = os.environ.get("RDT_ALIGN", f"align{_SFX}.parquet")
+ALIGN = os.environ.get("RDT_ALIGN", "align_poly.parquet")
+EXPCACHE = os.environ.get("RDT_EXPCACHE", "flight_exposures_poly.json")
 #: tables shipped with the package, used when the work directory (or RDT_ALIGN / RDT_SENS_CORR) has none: effective
 #: pointings of programme 1061 (A3128, 18 exposures x 18 SCAs) and the flight / pre-flight sensitivity ratio.
 SHIPPED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "flight")
-EXPCACHE = os.environ.get("RDT_EXPCACHE", f"flight_exposures{_SFX}.json")
 
 
 def l2_path(E, sca, root=None):
@@ -66,7 +58,7 @@ def exposures(root=None, refresh=False):
         with asdf.open(f, lazy_load=True, memmap=True, ignore_missing_extensions=True) as af:
             p = af.tree["roman"]["meta"]["pointing"]
             if str(p.get("target_aperture", "WFI_CEN")) != "WFI_CEN": warnings.warn(f"{E}: target_aperture is {p.get('target_aperture')}, not WFI_CEN")
-            out[E] = ((float(p["pa_aperture"]) + PA_OFFSET) % 360.0, float(p["target_ra"]), float(p["target_dec"]))
+            out[E] = (float(p["pa_aperture"]) % 360.0, float(p["target_ra"]), float(p["target_dec"]))
     try: json.dump(dict(root=root, exposures=out), open(EXPCACHE, "w"))
     except Exception: pass
     return out
@@ -80,19 +72,19 @@ _ALIGN = {}
 def align_table():
     if "t" not in _ALIGN:
         f = ALIGN if os.path.exists(ALIGN) else os.path.join(SHIPPED, "align_poly_01061.parquet")
-        if f != ALIGN and ("RDT_ALIGN" in os.environ or BACKEND != "poly"): f = None   # an explicit table must exist; the shipped one is for the poly model
+        if f != ALIGN and "RDT_ALIGN" in os.environ: f = None   # a table named explicitly must exist
         _ALIGN["t"] = pd.read_parquet(f).set_index(["exposure", "sca"]) if f else None
     return _ALIGN["t"]
 
 
 def unit_pointing(E, sca, aligned=True):
-    """Effective (ra, dec, PA) of one unit for the v0.8 model: aligned if rdt.align has run, else the header pointing."""
+    """Effective (ra, dec, PA) of one unit for the optical model: aligned if rdt.align has run, else the header pointing."""
     T = align_table() if aligned else None
     if T is not None and (E, int(sca)) in T.index:
         r = T.loc[(E, int(sca))]
         if bool(r.get("ok", True)): return (float(r.ra), float(r.dec), float(r.pa))
     if aligned and os.environ.get("RDT_ALIGN_QUIET", "0") != "1":
-        warnings.warn(f"unit {unit_tag(E, sca)} is not aligned: using the header pointing (traces off by " + ("tens of px)" if BACKEND == "v0.8" else "up to ~4 px across the dispersion)"))
+        warnings.warn(f"unit {unit_tag(E, sca)} is not aligned: using the header pointing (traces off by up to ~4 px across the dispersion)")
     return header_pointing(E)
 
 
@@ -135,7 +127,7 @@ def detector_axes(ch, ra, dec, step=1.0 / 3600):
 
 
 def sens_corr(sca, wl_um):
-    """Empirical flight / v0.8-model order-1 sensitivity ratio of one SCA on a wavelength grid [um] (1 if no file).
+    """Empirical flight / pre-flight order-1 sensitivity ratio of one SCA on a wavelength grid [um] (1 if no file).
     Measured from field stars (grism/rdt_run/sens/measure_sens.py): observed DN/s over the rate predicted from the
     stars' photometry, so it carries the gain, the throughput error and the (skipped) flat's mean. File: RDT_SENS_CORR
     (default flight_sens_corr.npz in the work directory, else the table shipped with the package) with ``wl`` and ``sca<nn>`` arrays."""

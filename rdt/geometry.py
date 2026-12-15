@@ -8,21 +8,18 @@ instrument, and everything else in the pipeline is written against `Chain`:
 
 Those two come from a **backend**, because the trace solution is not one fixed thing:
 
-* `V08Backend`   -- the roman_disperser v0.8 optical-model delivery (golden frames, GRS PIT, XMM-LSS sims),
-  evaluated with roman_disperser's SCA-local float32 trace + float64 source positions (2026-11 chain).
+* `PolyBackend`  -- the 2026-12 flight optical model (``rdt/optmodel``); the one the pipeline uses.
 * `AxeConfBackend` -- an aXe `.conf` trace + dispersion solution (the IRSA Wang+2022 HLSS
-  simulation uses `Roman.det1.07242020.conf`, which differs from v0.8 by +2..+75 px in x and
-  +8..+24 px in y -- measured, see FINDINGS_R0_v20261016.md, so the two are NOT interchangeable).
+  simulation uses `Roman.det1.07242020.conf`). Not interchangeable with the flight model.
 
 Conventions, fixed here once and never re-derived downstream:
 
 * **SCA pixel coordinates are roman_disperser's**: 1-indexed FITS, 1..4088, x = axis 1, y = axis 2.
   Anything that indexes a numpy array subtracts `PIX_ORIGIN`.
-* **The anchor is a bookkeeping origin, not where any order's light lands.** For v0.8 it is the
-  wavelength-independent `fpa_to_mpa` reference: a source whose anchor is y = 2044 on SCA 5 has its
-  order-0 image at y ~ 521, its order-1 trace over y 1419-2298 and order 2 over y 2326-4032.
+* **The anchor is a bookkeeping origin, not where any order's light lands.** It is the source's
+  undispersed reference position.
   `shifts()` returns each order's displacement *from the anchor*, so anchor + shift is the true
-  position (verified to < 0.1 px against star_disperser in test_geometry.py). For a WCS-anchored
+  position. For a WCS-anchored
   backend the anchor is simply the direct image's pixel position of the source.
 * **Dispersion runs along +y** (measured: +90.1 to +92.0 deg from +x). The ported v7 model hard-codes
   dispersion along x, so `to_model_frame()` does the transpose in ONE place. Nothing downstream
@@ -30,11 +27,7 @@ Conventions, fixed here once and never re-derived downstream:
 """
 from rdt import config
 import numpy as np
-import jax.numpy as jnp
-
-from roman_disperser.optical_model import RomanOpticalModel
-from roman_disperser.elements import GRISM
-from roman_disperser import optical_model_jax as omj, paths
+from roman_disperser import paths
 
 PIX_ORIGIN = 1.0            # roman_disperser SCA coords are 1-indexed FITS
 NX = 4088                   # science pixels per side
@@ -52,64 +45,6 @@ AXE_ROT_CENTER = 2044.0
 # Backends
 # ===========================================================================
 
-class V08Backend:
-    """roman_disperser optical-model delivery (v0.8), evaluated with roman_disperser's current position chain.
-
-    * anchor: ``optical_model_jax.get_sca_pos_f64`` -- the undispersed SCA position from float64 tangent-plane
-      offsets, PA rotation and FPA->SCA map (the production driver's source position).
-    * shifts: ``optical_model_jax.trace_sca`` -- the SCA-local re-expansion of the trace polynomials (float32
-      intermediates kept small; p99 position error ~2.5e-4 px instead of ~2e-3 px for the legacy
-      ``sca_to_fpa -> trace_beam -> mpa_to_sca`` chain). ``mode="legacy"`` (or env ``ROMAN_DISPERSER_POSITIONS``)
-      selects the old chain; both agree to < 4e-3 px everywhere (tests/test_geometry_chain.py).
-    Needs roman_disperser main >= 2026-11-07 (commit d283a67, ``trace_sca``); older installs fall back to the legacy
-    chain with a warning.
-    """
-
-    name = "v0.8"
-    HAS_LOCAL = hasattr(omj, "trace_sca") and hasattr(omj, "get_sca_pos_f64")
-
-    def __init__(self, element=GRISM, model_path=None, mode=None):
-        self.element = element
-        self.model = RomanOpticalModel(str(model_path or paths.optical_model_path(element=element)))
-        self._payloads = {}
-        self.mode = mode
-        if not self.HAS_LOCAL:
-            import warnings
-            warnings.warn("roman_disperser without optical_model_jax.trace_sca: using the legacy float32 position chain")
-
-    def payload(self, sca, order="1"):
-        key = (int(sca), str(order))
-        if key not in self._payloads:
-            self._payloads[key] = omj.make_sca_payload(self.model, sca=int(sca), order=str(order))
-        return self._payloads[key]
-
-    # -- interface -------------------------------------------------------
-    def anchor(self, sca, ra, dec, pointing):
-        """Undispersed (nominal) SCA position, 1-indexed, float64."""
-        ra = np.asarray(ra, np.float64).ravel(); dec = np.asarray(dec, np.float64).ravel()
-        p = self.payload(sca, ANCHOR_ORDER)
-        if self.HAS_LOCAL and self.mode != "legacy":
-            xs, ys = omj.get_sca_pos_f64(ra, dec, float(pointing[0]), float(pointing[1]), float(pointing[2]), p)
-            return np.asarray(xs, float).ravel(), np.asarray(ys, float).ravel()
-        xf, yf = sky_to_fpa(ra, dec, pointing)
-        xm, ym = omj.fpa_to_mpa(p, jnp.asarray(xf), jnp.asarray(yf))
-        return tuple(np.asarray(v, float).ravel() for v in omj.mpa_to_sca(p, xm, ym))
-
-    def shifts(self, sca, order, xa, ya, wl):
-        wl = np.asarray(wl, float).ravel(); n = wl.size
-        p = self.payload(sca, order)
-        if self.HAS_LOCAL:
-            # float32 inputs: the exact arithmetic of the production renderer (trace_sca is float32 by design)
-            xs, ys = omj.trace_sca(p, jnp.float32(xa), jnp.float32(ya), jnp.asarray(wl, jnp.float32), mode=self.mode)
-            xs = np.asarray(xs, float).ravel(); ys = np.asarray(ys, float).ravel()
-        else:
-            p0 = self.payload(sca, ANCHOR_ORDER)
-            xf, yf = omj.sca_to_fpa(p0, jnp.atleast_1d(float(xa)), jnp.atleast_1d(float(ya)))
-            xm, ym = omj.trace_beam(p, jnp.broadcast_to(xf, (n,)), jnp.broadcast_to(yf, (n,)), jnp.asarray(wl))
-            xs, ys = (np.asarray(v, float).ravel() for v in omj.mpa_to_sca(p, xm, ym))
-        return xs - xa, ys - ya
-
-
 class AxeConfBackend:
     """An aXe `.conf` trace + dispersion solution, as used by aXeSIM-made simulations.
 
@@ -126,7 +61,7 @@ class AxeConfBackend:
     at the rotated position instead leaves a +-25 px, y-dependent cross-dispersion error.
     **Measured for the IRSA Wang+2022 products: no.** Their slitless frames disperse along image x
     (mean bright-run length 3.0 px along x, 0 along y), i.e. they live in the aXe-native frame, which
-    is rotated 90 deg from the real Roman detector orientation (v0.8: dispersion along +y). So those
+    is rotated 90 deg from the real Roman detector orientation (dispersion along +y). So those
     frames need `rotate=False` and, conveniently, are already in the dispersion-along-x frame the
     ported v7 model wants -- no `to_model_frame` transpose. The repo's own `TestBuild_rot_det1.conf`
     (note "rot") is the opposite case and needs `rotate=True`.
@@ -186,15 +121,14 @@ class AxeConfBackend:
 
 class PolyBackend:
     """The 2026-12 flight optical model (``rdt/optmodel``: numpy, float64; IPAC/SSC delivery with a per-SCA chip
-    distortion polynomial), selected with ``RDT_OPTMODEL=poly`` (or a path to another YAML of the same format).
+    distortion polynomial), the default; ``RDT_OPTMODEL`` can name another YAML of the same format.
 
     * anchor: the source's reference SCA position in *flight* pixels, ``convert_fpa_to_sca(..., distortion=True)`` of
-      the tangent-plane position. The pointing is (ra, dec, PA) of WFI_CEN with **PA = pa_aperture** (focal_pa = 0),
-      NOT pa_aperture + 60 as for v0.8 (``flight.PA_OFFSET`` follows the backend).
+      the tangent-plane position. The pointing is (ra, dec, PA) of WFI_CEN with **PA = pa_aperture** (focal_pa = 0).
     * shifts: anchor -> FPA (distortion removed) -> order map + curvature/dispersion polynomials in MPA mm -> SCA pixels
-      with the distortion applied, minus the anchor. Same call signature as V08Backend (scalar xa, ya; wl array).
+      with the distortion applied, minus the anchor. Scalar xa, ya; wl array.
     With the header pointing alone this places the A3128 order-1 traces to a few px (per-SCA offsets -3.7..+2.0 px
-    across, < 1.5 px along; 0.5 px scatter within a unit), against tens of px for v0.8.
+    across, < 1.5 px along; 0.5 px scatter within a unit).
     """
 
     name = "poly"
@@ -229,36 +163,18 @@ class PolyBackend:
         return np.asarray(xs, float) - float(xa), np.asarray(ys, float) - float(ya)
 
 
-def backend_name():
-    """'poly' (new flight model) or 'v0.8'. Default: poly for SIM=flight, v0.8 otherwise; override with RDT_OPTMODEL
-    (= v0.8 | poly | path to a YAML in the poly format)."""
-    import os
-    v = os.environ.get("RDT_OPTMODEL", "")
-    if v in ("v0.8", "v08"): return "v0.8"
-    if v: return "poly"
-    return "poly" if config.SIM == "flight" else "v0.8"
-
-
 def Backend(**kw):
-    """The optical-model backend the pipeline runs with (see backend_name)."""
-    return PolyBackend(**kw) if backend_name() == "poly" else V08Backend(**kw)
-
-
-# Back-compat alias: the name used before backends existed.
-RomanOptics = V08Backend
+    """The optical-model backend the pipeline runs with: the flight model, or the YAML of the same format named by
+    RDT_OPTMODEL. The simulations (SIM=oct, xmm) were made with the older v0.8 model, which is no longer supported here."""
+    if config.SIM != "flight" and not config.os.environ.get("RDT_OPTMODEL"):
+        raise RuntimeError(f"SIM={config.SIM}: the v0.8 optical model of the simulations was removed in v0.3; "
+                           "set SIM=flight, or RDT_OPTMODEL to the YAML of the model the data were made with")
+    return PolyBackend(**kw)
 
 
 # ===========================================================================
 # Sky and Chain
 # ===========================================================================
-
-def sky_to_fpa(ra, dec, pointing):
-    """(ra, dec) [deg] -> FPA (xfpa, yfpa) [deg]. pointing = (ra, dec, pa). v0.8 only."""
-    ra = np.asarray(ra, dtype=np.float64).ravel()
-    dec = np.asarray(dec, dtype=np.float64).ravel()
-    xf, yf = omj.get_fpa_pos(ra, dec, float(pointing[0]), float(pointing[1]), float(pointing[2]))
-    return np.asarray(xf, float), np.asarray(yf, float)
-
 
 class Chain:
     """Geometry of one (pointing, SCA) — the duck type the ported forward model consumes.
@@ -302,7 +218,7 @@ class Chain:
 
 
 def which_sca(backend, ra, dec, pointing, margin=0.0, order=ANCHOR_ORDER):
-    """SCA number each source falls on (0 = none), from the backend's anchor (undispersed) position. v0.8 backend only."""
+    """SCA number each source falls on (0 = none), from the backend's anchor (undispersed) position."""
     ra = np.atleast_1d(np.asarray(ra, float)); dec = np.atleast_1d(np.asarray(dec, float))
     out = np.zeros(ra.size, int)
     for sca in range(1, NSCA + 1):

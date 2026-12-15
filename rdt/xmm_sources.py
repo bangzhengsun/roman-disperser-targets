@@ -2,7 +2,7 @@
 
 Rows = the simulator's own order-1 source list for the SCA (out_model/<E>/grism_<E>_sources.parquet, order "1"), joined to
 catalogs/metadata.parquet by catalog_index (row index). Columns: ra, dec, segment_flux (so that mag = 31.4 - 2.5 log10),
-fluxfrac_radius_50 (= half_light_radius; 0.1" for stars), segment_area, semimajor (dummies), mag, star, xa, ya (our V08
+fluxfrac_radius_50 (= half_light_radius; 0.1" for stars), segment_area, semimajor (dummies), mag, star, xa, ya (our optical-model
 anchor; equals xsca/ysca to 1e-4 px), on_sca, plus truth: catalog_index, z_obs, n, pa, ba, re, hp_uniq, hp_row, sed_index.
     SIM=xmm UNIT_E=<pointing> UNIT_SCA=5 UNIT_ROLL=56.5 UNIT_RA=36.00418 UNIT_DEC=-4.627312 python xmm_sources.py
     env MAGCUT (default 25.5): sources fainter than this are dropped (H 25.5-27 is 60 % of the rows at < 1e-3 of the sky).

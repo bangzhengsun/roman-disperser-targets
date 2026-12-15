@@ -1,6 +1,6 @@
 """Flight data: astrometric alignment of every unit (exposure, SCA) to the optical model.
 
-With the header pointing the flight model (poly) misses the order-1 traces by ~1 px and v0.8 by tens of pixels,
+With the header pointing the optical model misses the order-1 traces by ~1 px,
 differently on each SCA. This module measures, for bright isolated stars of the catalogue, where the order-1 trace really is:
 
     dx  across the dispersion: centroid of the median cross-dispersion profile of the rectified trace (~0.1 px)
@@ -15,9 +15,9 @@ Units with fewer than NMIN_FULL stars take the PA offset (and, with no star at a
 SCA in the other exposures, expressed in the frame that rotates with the PA.
 
     python -m rdt.align [measure|fit|all] [--nproc 6] [--exposures E1,E2,...]
-writes align_stars.parquet (one row per star measurement) and align.parquet (one row per unit) in the work directory.
-Env (defaults for the poly model / for v0.8): ALIGN_DY0 (1 / 0; 1 keeps the model's along-dispersion placement and fits only the shift across), ALIGN_MAG (15.5,19.5), ALIGN_MAG_EDGE (18.7: faintest star used for dy), ALIGN_SEARCH (30 / 90 px across),
-ALIGN_SEARCH_Y (20 / 130 px along), EDGE_TOL (6 px), NMIN_FULL (4).
+writes align_stars_poly.parquet (one row per star measurement) and align_poly.parquet (one row per unit) in the work directory.
+Env: ALIGN_DY0 (1 keeps the model's along-dispersion placement and fits only the shift across), ALIGN_MAG (15.5,19.5), ALIGN_MAG_EDGE (18.7: faintest star used for dy), ALIGN_SEARCH (30 px across),
+ALIGN_SEARCH_Y (20 px along), EDGE_TOL (6 px), NMIN_FULL (4).
 """
 import os, sys, time, warnings
 import numpy as np, pandas as pd
@@ -25,11 +25,10 @@ import numpy as np, pandas as pd
 MAG_LO, MAG_HI = [float(v) for v in os.environ.get("ALIGN_MAG", "15.5,19.5").split(",")]
 MAG_EDGE = float(os.environ.get("ALIGN_MAG_EDGE", "18.7"))
 EDGE_TOL = float(os.environ.get("EDGE_TOL", "6")); NMIN_FULL = int(os.environ.get("NMIN_FULL", "4"))
-from rdt import geometry as _G
-_POLY = _G.backend_name() != "v0.8"     # the flight model is already good to ~1 px: narrow windows, and its placement along the dispersion is kept
-SEARCH = int(os.environ.get("ALIGN_SEARCH", "30" if _POLY else "90")); SEARCH_Y = int(os.environ.get("ALIGN_SEARCH_Y", "20" if _POLY else "130"))
-DY0 = os.environ.get("ALIGN_DY0", "1" if _POLY else "0") == "1"
-NX = 4088; STARS = "align_stars.parquet" if _G.backend_name() == "v0.8" else "align_stars_poly.parquet"
+# the model is already good to ~1 px: narrow windows, and its placement along the dispersion is kept
+SEARCH = int(os.environ.get("ALIGN_SEARCH", "30")); SEARCH_Y = int(os.environ.get("ALIGN_SEARCH_Y", "20"))
+DY0 = os.environ.get("ALIGN_DY0", "1") == "1"
+NX = 4088; STARS = "align_stars_poly.parquet"
 
 _W = {}
 def _init():

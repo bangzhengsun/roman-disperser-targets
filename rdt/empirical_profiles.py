@@ -1,6 +1,6 @@
 """Empirical cross-dispersion profiles of point sources from the frame's own stars (R2/R3 item (a)).
 
-Stacks row cuts along the V08-predicted order-1 traces of stars, phase-binned (no interpolation), in
+Stacks row cuts along the predicted order-1 traces of stars, phase-binned (no interpolation), in
 brightness classes x wavelength bands. The profile is the DATA's (pixel box included once), so stamps
 built from it must be point-sampled in the operator (box=False), like coadd stamps.
 Output: empirical_profiles_wfi05_exp001.npz  with  x (native px, 0.25 px bins), prof[class, band, x],

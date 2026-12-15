@@ -1,5 +1,5 @@
 """R5 stage 0: the source list of one unit (exposure, SCA, roll) — every L4 source whose order-1 trace
-touches the SCA (anchor via the V08 optical model with the unit's pointing; 20-px pad).
+touches the SCA (anchor via the optical model with the unit's pointing; 20-px pad).
 
 Same selection as the inline builder that made r3_sources_wfi05_exp001.parquet (R3), now per unit:
     UNIT_E=r0001601001001001003_0001 UNIT_SCA=13 UNIT_ROLL=170 python r5_sources.py

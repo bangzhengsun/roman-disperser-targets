@@ -3,7 +3,7 @@ and compare the MODEL cross-dispersion stack with the DATA stack built by the sa
 
 Stamp: coadd cutout -> SCA frame on a grid of 1/FINE px across the dispersion (x) and 1 px along it
 (y), via the skycell's catalogue-fitted affine (sky->coadd px) and the measured detector axes.
-Dispersal: V08Backend shifts per wavelength; bilinear ALONG the dispersion (y), nearest 1/FINE bin
+Dispersal: optical-model shifts per wavelength; bilinear ALONG the dispersion (y), nearest 1/FINE bin
 ACROSS it, then the 3 sub-bins summed into the detector pixel = exact pixel box across.
 With K = delta, the model/data stack residual IS the matching kernel the stamp still needs.
 Memory: cutouts and a small per-star canvas only (<1 GB).
@@ -19,7 +19,7 @@ from roman_disperser.elements import GRISM
 
 ROOT=config.OCT_ROOT
 # unit = (exposure, SCA, roll): defaults are the R2/R3 development unit. roll = roll_ref of the L2 (0/10/170/180 for
-# rolls 1001-1004); the V08 pointing is (10.0, 0.0, roll) and the detector axes on sky rotate by exactly the roll.
+# rolls 1001-1004); the pointing is (10.0, 0.0, roll) and the detector axes on sky rotate by exactly the roll.
 # ---- data layer: SIM=oct (October 4-roll run, L2 = <E>/<E>_wfi<SCA>_grism_cal.asdf, pointing (10,0,roll)) or
 #      SIM=xmm (XMM-LSS fixes1: L2 = out_l2/<E>/grism_<E>_detSCA<nn>_l2.asdf, pointing (UNIT_RA, UNIT_DEC, UNIT_ROLL) with
 #      UNIT_ROLL = WFICENPA = pa_aperture + 60; unit tag p<pass>_wfi<nn>)
@@ -40,7 +40,7 @@ def l2_path(E,sca,root=None):
     if SIM=="flight": return _FL.l2_path(E,sca,root)
     return f"{root}/out_l2/{E}/grism_{E}_detSCA{sca:02d}_l2.asdf" if SIM=="xmm" else f"{root}/{E}/{E}_wfi{sca:02d}_grism_cal.asdf"
 def pointing_of(E,sca,roll):
-    """(ra, dec, PA) the v0.8 model needs for one unit: (10, 0, roll) in the October simulation, the aligned effective
+    """(ra, dec, PA) the optical model needs for one unit: (10, 0, roll) in the October simulation, the aligned effective
     pointing of the unit for flight data."""
     if SIM=="flight": return _FL.unit_pointing(E,sca,aligned=os.environ.get("RDT_NOALIGN","0")!="1")
     return (float(os.environ.get("UNIT_RA","10.0")),float(os.environ.get("UNIT_DEC","0.0")),float(roll))

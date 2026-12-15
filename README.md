@@ -2,9 +2,8 @@
 
 Roman WFI grism, **targets mode**: a list of sky positions in, decontaminated 2D spectra, multi-roll stacks, 1D
 spectra and redshifts out. This is the per-target chain of the Roman Disperser forward-model pipeline (the port of the
-Euclid slitless forward model to Roman), packaged for use on flight data. Positions on the detector come from the
-roman_disperser v0.8 optical model evaluated with roman_disperser's current position chain (SCA-local float32 trace,
-float64 source positions; `rdt/geometry.py`).
+Euclid slitless forward model to Roman), packaged for use on flight data. Positions on the
+detector come from the 2026-12 WFI grism optical model (IPAC/SSC, G. Walth and V. Mehta; `rdt/optmodel`).
 
 Code plus small calibration tables. No images, spectra, catalogues or PSF caches are tracked.
 
@@ -25,8 +24,8 @@ Per target: `<id>.fits` (SPEC1D table with the calibrated spectrum, all exposure
 exposures, subtracted contamination, 2D stack per PA), `<id>.png`, and one line in `summary.csv` (also for positions that
 no exposure covers). The steps and caveats are in the docstring of `rdt/extract.py`:
 
-- **Optical model**: the 2026-12 flight model (`rdt/optmodel`, polynomial trace + per-SCA chip distortion), the default
-  for `SIM=flight`. `RDT_OPTMODEL=v0.8` selects the old one. The distortion polynomials are used only within 2500 px of a
+- **Optical model**: the 2026-12 flight model (`rdt/optmodel`, polynomial trace + per-SCA chip distortion), the only
+  one supported. The distortion polynomials are used only within 2500 px of a
   detector: farther out they fold distant sources back onto the chip.
 - **Alignment**: one effective pointing per (exposure, SCA) from stars (`rdt.align`). The table of programme 1061 (A3128,
   324 frames) ships with the package. For any other data run `python -m rdt.align all` first and run the extraction from
@@ -43,7 +42,7 @@ This is a direct extraction. The joint forward-model solve described below (`rdt
 
 ```
 targets.csv (id, ra, dec)
-  │ rdt.targets_locate      every exposure × SCA where the order-1 trace lands (v0.8 model, orders 0/1/2 extents)
+  │ rdt.targets_locate      every exposure × SCA where the order-1 trace lands (orders 0/1/2 extents)
   │ rdt.targets_window      per (target, exposure, SCA): window = target trace box grown to the overlapping free
   │                         neighbours' boxes (+GROWPAD), window source list from the unit's catalogue table
   │ rdt.targets_solve       window bases (rdt.r3_bases_gpu: forward-rendered per-source, per-wavelength-bin models,
@@ -96,9 +95,9 @@ per-module environment variables listed in each module's docstring (`MAGLIM`, `C
 ## Data layers
 
 `SIM=flight` reads MAST L2 files (`<E>_wfi<nn>_grism_cal.asdf`), one source catalogue (parquet) and, for the forward-model
-route, one direct-image mosaic; the formats are in `rdt/flight.py`. `SIM=oct` reads romancal-style simulated L2 exposures
-with F158 coadds and L4 catalogues alongside; `SIM=xmm` reads the XMM-LSS simulation and uses analytic stamps from the
-truth catalogue.
+route, one direct-image mosaic; the formats are in `rdt/flight.py`. The readers of the simulated data
+(`SIM=oct`, `SIM=xmm`) are still here, but those simulations were made with the older v0.8 optical model, which was removed in
+v0.3: they stop with an error unless `RDT_OPTMODEL` names a model file that matches the data.
 
 Not implemented: emission lines of neighbours in the contamination model of `rdt.extract`; galaxy zeroth orders in the
 forward-model route (only bright stars' orders 0/2); a sensitivity curve per SCA in the calibration of `rdt.extract` (the
@@ -106,11 +105,8 @@ single curve differs from the individual SCAs by -12 to +20 %).
 
 ## Geometry
 
-`rdt.geometry` is the only place detector positions are computed: `PolyBackend` (flight model) and `V08Backend`; `Backend()`
-returns the one in use. For `V08Backend`, `anchor` is the undispersed source
-position (`optical_model_jax.get_sca_pos_f64`, float64), `shifts` the per-wavelength displacement from it
-(`optical_model_jax.trace_sca`, the production renderer's arithmetic). `mode="legacy"` reproduces the old chain; the two
-agree to < 5e-3 px (`tests/test_geometry_chain.py`). Conventions (1-indexed SCA pixels, dispersion along +y, model
+`rdt.geometry` is the only place detector positions are computed. `PolyBackend.anchor` is the undispersed source position,
+`shifts` the per-wavelength displacement from it. Conventions (1-indexed SCA pixels, dispersion along +y, model
 frame transpose in one place) are in the module docstring.
 
 ## Provenance

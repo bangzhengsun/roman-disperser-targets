@@ -1,6 +1,6 @@
 # Site environment for roman-disperser-targets. Copy to env.sh, edit, then `source env.sh`.
 # --- roman_disperser (GRS PIT) and its vendored data
-export ROMAN_DISPERSER_DATA=/path/to/roman_disperser/data      # Roman_grism_OpticalModel_v0.8.yaml, sensitivities/
+export ROMAN_DISPERSER_DATA=/path/to/roman_disperser/data      # sensitivities/
 export STPSF_PATH=/path/to/stpsf-data; export WEBBPSF_PATH="$STPSF_PATH"
 # roman_disperser checkout at main >= d283a67 (trace_sca); put its src first so an older installed copy is shadowed
 export PYTHONPATH=/path/to/roman_disperser/src:/path/to/roman-disperser-targets${PYTHONPATH:+:$PYTHONPATH}

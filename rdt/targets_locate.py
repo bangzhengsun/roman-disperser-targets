@@ -1,6 +1,6 @@
 """Targets mode, step 1: locate a list of sky positions on every exposure/SCA of the simulation.
 
-For each target and each exposure (roll), every SCA is tested with the v0.8 optical model: anchor position, order-1
+For each target and each exposure (roll), every SCA is tested with the optical model: anchor position, order-1
 trace extent on the detector, and whether orders 0/2 land on it. Output: one row per (target, exposure, SCA) where the
 order-1 trace touches the detector (within PAD px), with the fraction of the order-1 wavelength range on the detector.
     python targets_locate.py targets.csv [out.parquet]        # csv/parquet with columns id, ra, dec
