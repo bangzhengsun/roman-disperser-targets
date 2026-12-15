@@ -16,9 +16,9 @@ from rdt.unit_mask import base_mask
 from rdt import bases_io
 from rdt import forward_star as _F; ROOT=_F.ROOT; NX=4088; SCALE=1e-17; GRID=float(os.environ.get("GRID","128")); LAM_CURV=float(os.environ.get("LAM_CURV","1e-3")); C_AA=2.99792458e18; PIV=15770.0
 PYGPU=config.PYGPU
-MAGLIM=float(os.environ.get("MAGLIM","23")); PRIOR_FRAC=float(os.environ.get("PRIOR_FRAC","3.0")); CAL=float(os.environ.get("CAL","0.80")); MODELERR=float(os.environ.get("MODELERR","0.1")); NPASS=int(os.environ.get("NPASS","3")); CURV_HY=float(os.environ.get("CURV_HY","0"))
+MAGLIM=float(os.environ.get("MAGLIM","23")); PRIOR_FRAC=float(os.environ.get("PRIOR_FRAC","3.0")); CAL=float(os.environ.get("CAL","1.0" if (config.SIM=="flight" and os.path.exists(os.environ.get("RDT_SENS_CORR","flight_sens_corr.npz"))) else "0.80")); MODELERR=float(os.environ.get("MODELERR","0.1")); NPASS=int(os.environ.get("NPASS","3")); CURV_HY=float(os.environ.get("CURV_HY","0"))
 T=np.load(config.TEMPLATES); tw=T["wl_A"]
-def unit_tag(E,sca): return f"{E[16:20]}_wfi{sca:02d}"
+def unit_tag(E,sca): return _F.unit_tag(E,sca) if config.SIM=="flight" else f"{E[16:20]}_wfi{sca:02d}"
 def ensure_profiles(E,sca,roll,tag):
     f=f"empirical_profiles_{tag}.npz"
     if os.path.exists(f): return f
@@ -89,6 +89,7 @@ def main(windows,tid):
         else:
             d_full,e_full,good_full=base_mask(ROOT,r.exposure,int(r.sca)); os.makedirs("mask_cache",exist_ok=True); np.savez(cache,d=d_full.astype(np.float32),e=e_full.astype(np.float32),good=good_full)
         d=d_full.reshape(NX,NX)[y0:y1,x0:x1].ravel(); e=e_full.reshape(NX,NX)[y0:y1,x0:x1].ravel(); good=good_full.reshape(NX,NX)[y0:y1,x0:x1].ravel(); del d_full,e_full,good_full
+        d=np.where(good&np.isfinite(d),d,0.0); e=np.where(good&np.isfinite(e),e,0.0)   # flight L2 has NaN pixels: zero-weighted, but 0*NaN would poison the normal equations
         # columns -> master unknowns (free) or fixed rendering, vectorised over the flat arrays
         ncol=len(Z["src"]); mcol=np.array([mp.get(int(v),-1) for v in Z["src"]]); ucol=np.full(ncol,-1,np.int64)
         for m in np.unique(mcol[mcol>=0]):

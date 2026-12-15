@@ -15,3 +15,6 @@ targets_win_*.parquet
 *_windows.parquet
 *.log
 xmm_out/
+env.sh
+# jax compilation cache entries written at run time
+rdt/jax_cache/*-cache

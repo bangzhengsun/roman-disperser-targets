@@ -12,11 +12,11 @@ Output rows: target, exposure, sca, window (x0,x1,y0,y1), n_sources, n_free, tar
 from rdt import config
 import os, sys, glob, re, subprocess, numpy as np, pandas as pd, asdf
 import jax; jax.config.update("jax_enable_x64", True)
-from rdt import geometry as G
+from rdt import geometry as G, forward_star as F
 ROOT=config.DATA_ROOT; NX=4088; HX=12; NAT=0.11
 PADX=int(os.environ.get("PADX","6")); PADY=int(os.environ.get("PADY","8")); MAGLIM=float(os.environ.get("MAGLIM","23")); FREE_MAG=20.5; GROW=int(os.environ.get("GROW","1")); FULL=int(os.environ.get("FULL","0")); GROWPAD=int(os.environ.get("GROWPAD","300"))
 wl_all=np.arange(1.00e4,1.93e4,2.0)/1e4
-def unit_tag(E,sca): return f"{E[16:20]}_wfi{sca:02d}"
+def unit_tag(E,sca): return F.unit_tag(E,sca) if config.SIM=="flight" else f"{E[16:20]}_wfi{sca:02d}"
 def unit_sources(E,sca,roll):
     """per-unit source table (every L4 source whose order-1 trace touches the SCA), cached as r3_sources_<unit>.parquet"""
     f=f"r3_sources_{unit_tag(E,sca)}.parquet"
@@ -29,7 +29,7 @@ def trace_box(ch,xa,ya,hy):
     if g.sum()<10: return None
     return (xa+dx[g].min()-HX-1,xa+dx[g].max()+HX+1,ya+dy[g].min()-hy-1,ya+dy[g].max()+hy+1)
 def main(located,out):
-    L=pd.read_parquet(located); be=G.V08Backend(); rows=[]; cache={}
+    L=pd.read_parquet(located); be=G.Backend(); rows=[]; cache={}
     for _,r in L.iterrows():
         E,sca,roll=r.exposure,int(r.sca),float(r.roll); tag=unit_tag(E,sca)
         if tag not in cache: cache[tag]=unit_sources(E,sca,roll)
@@ -37,7 +37,7 @@ def main(located,out):
         # the target in the unit table (same position within 0.3")
         d=np.hypot((src.ra-r.ra)*np.cos(np.radians(r.dec)),src.dec-r.dec)*3600; k=int(np.argmin(d)); tsrc=k if d[k]<0.3 else -1
         r50=float(src.loc[k].fluxfrac_radius_50) if tsrc>=0 else 0.11; hy=int(np.clip(np.ceil(3*r50/NAT),6,20))
-        pointing=(10.0,0.0,roll); ch1=G.Chain(be,sca,pointing,order="1")
+        pointing=F.pointing_of(E,sca,roll); ch1=G.Chain(be,sca,pointing,order="1")
         tb=trace_box(ch1,float(r.xa),float(r.ya),hy)
         if tb is None: continue
         x0=int(max(np.floor(tb[0])-PADX,0)); x1=int(min(np.ceil(tb[1])+PADX+1,NX)); y0=int(max(np.floor(tb[2])-PADY,0)); y1=int(min(np.ceil(tb[3])+PADY+1,NX))

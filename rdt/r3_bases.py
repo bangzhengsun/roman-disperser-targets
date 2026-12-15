@@ -32,7 +32,7 @@ def main():
     wl_all=np.arange(1.00e4,1.93e4,DS)/1e4; nb=int(np.floor((wl_all[-1]-wl_all[0])*1e4/DLAM)); edges=wl_all[0]+np.arange(nb+1)*DLAM/1e4
     bin_of=np.clip(((wl_all-wl_all[0])*1e4/DLAM).astype(int),0,nb-1); wl_c=0.5*(edges[:-1]+edges[1:])
     sens=np.asarray(load_sensitivities(paths.sensitivity_dir(element=GRISM),SCA,wl_all,["1"])["1"],float)
-    be=G.V08Backend(); ch=G.Chain(be,SCA,F.POINTING,order="1"); chains={o:G.Chain(be,SCA,F.POINTING,order=o) for o in ("0","1","2")}
+    be=G.Backend(); ch=G.Chain(be,SCA,F.POINTING,order="1"); chains={o:G.Chain(be,SCA,F.POINTING,order=o) for o in ("0","1","2")}
     sens_o={o:np.asarray(load_sensitivities(paths.sensitivity_dir(element=GRISM),SCA,wl_all,[o])[o],float) for o in ("0","1","2")}
     # canvas
     if WINDOW: x0c,y0c,x1c,y1c=2044-WINDOW//2,2044-WINDOW//2,2044+WINDOW//2,2044+WINDOW//2

@@ -23,8 +23,11 @@ def main():
     src=pd.read_parquet(SRC)
     wl_all=np.arange(1.00e4,1.93e4,DS)/1e4; nb=int(np.floor((wl_all[-1]-wl_all[0])*1e4/DLAM)); edges=wl_all[0]+np.arange(nb+1)*DLAM/1e4
     bin_of=np.clip(((wl_all-wl_all[0])*1e4/DLAM).astype(int),0,nb-1); wl_c=0.5*(edges[:-1]+edges[1:])
-    sens=np.asarray(load_sensitivities(paths.sensitivity_dir(element=GRISM),SCA,wl_all,["1"])["1"],float)*DS
-    with jax.default_device(cpu): be=G.V08Backend(); ch=G.Chain(be,SCA,F.POINTING,order="1")
+    FCORR=1.0
+    if F.SIM=="flight":
+        from rdt import flight as _fl; FCORR=_fl.sens_corr(SCA,wl_all)   # empirical flight/model sensitivity ratio
+    sens=np.asarray(load_sensitivities(paths.sensitivity_dir(element=GRISM),SCA,wl_all,["1"])["1"],float)*DS*FCORR
+    with jax.default_device(cpu): be=G.Backend(); ch=G.Chain(be,SCA,F.POINTING,order="1")
     CANVAS=os.environ.get("CANVAS")   # "x0,x1,y0,y1" (0-indexed detector px, exclusive upper) -> window mode; default full SCA
     if CANVAS: x0c,x1c,y0c,y1c=[int(v) for v in CANVAS.split(",")]
     else: x0c,y0c,x1c,y1c=0,0,NX,NX
@@ -48,7 +51,12 @@ def main():
     # ---- skycell map and coadd handles (as r3_bases); skipped for truth-catalogue stamps
     TRUTH=os.environ.get("STAMPS_FROM","coadd")=="truth"; sfrac=np.ones(len(s))
     SCMAP=[]
-    for c in ([] if TRUTH else glob.glob(f"{ROOT}/r*/*_f158_cat.parquet")):
+    FLIGHT=F.SIM=="flight"; MOS=None
+    if FLIGHT and not TRUTH:   # flight data: stamps from the direct-image mosaic, oriented with the unit's own detector axes
+        from rdt import flight
+        MOS=flight.Mosaic()
+        with jax.default_device(cpu): UX,UY=flight.detector_axes(ch,s.ra.values,s.dec.values)
+    for c in ([] if (TRUTH or FLIGHT) else glob.glob(f"{ROOT}/r*/*_f158_cat.parquet")):
         scn=c.split("_")[-3]
         if any(scn==m_[0] for m_ in SCMAP): continue
         md=pq.ParquetFile(c).schema_arrow.metadata; sr=md[b"roman.meta.wcsinfo.s_region"].decode(); v=np.array([float(t) for t in sr.replace("POLYGON ICRS","").split()]).reshape(-1,2); SCMAP.append((scn,v,c))
@@ -77,6 +85,9 @@ def main():
         hy=int(np.clip(np.ceil(3*float(q.fluxfrac_radius_50)/NAT),6,20))
         if TRUTH:   # analytic Sersic (or PSF for stars) from the truth catalogue columns n, re, pa, ba
             st,gi,gj,frac=F.stamp_sersic(float(q.n),float(q.re),float(q.pa),float(q.ba),hy,SCA); sfrac[i]=frac
+        elif FLIGHT:
+            try: st,gi,gj=F.stamp_from_coadd(MOS.data,MOS,q.ra,q.dec,hy=hy,W=MOS.weight,E=MOS.err,ux=UX[i],uy=UY[i],natc=MOS.scale)
+            except ValueError: continue
         else:
             scn=coadd_of(q)
             if scn is None: continue
@@ -87,6 +98,7 @@ def main():
         kind[i]="coadd"; geo[i]=(np.where(g,dx,0.0),np.where(g,dy,0.0),np.where(g,sens,0.0),st/st.sum(),gi,gj); groups.setdefault(hy,[]).append(i)
     print(f"geometry + stamps for {len(geo)} coadd sources, {int(ispsf.sum())} psf sources: {time.time()-tg:.0f}s")
     for h in handles.values(): h[0].close()
+    if MOS is not None: MOS.close()
     # ---- batched rendering per class
     cols_idx=[]; cols_val=[]; cols_src=[]; cols_bin=[]; tr=time.time(); nnz=0
     for hy in sorted(groups):
@@ -120,7 +132,7 @@ def main():
             k=int(np.clip(np.searchsorted(bc,lc)-1,0,len(bc)-2)); f=np.clip((lc-bc[k])/(bc[k+1]-bc[k]),0,1); p=(1-f)*EMP["prof"][ci,k]+f*EMP["prof"][ci,k+1]
             px=np.interp(gi_p,EMP["x"],p,left=0,right=0); px=np.clip(px,0,None); return px/px.sum()
         with jax.default_device(cpu): chains={o:G.Chain(be,SCA,F.POINTING,order=o) for o in ("0","1","2")}
-        sens_o={o:np.asarray(load_sensitivities(paths.sensitivity_dir(element=GRISM),SCA,wl_all,[o])[o],float)*DS for o in ("0","1","2")}
+        sens_o={o:np.asarray(load_sensitivities(paths.sensitivity_dir(element=GRISM),SCA,wl_all,[o])[o],float)*DS*FCORR for o in ("0","1","2")}
         pid=[int(i) for i in np.flatnonzero(ispsf)]; mags=np.array([float(s.loc[i].mag) for i in pid])
         acc={}   # (i,b) -> dict idx->val, merged over orders
         for o in ("0","1","2"):

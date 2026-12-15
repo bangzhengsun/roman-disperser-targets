@@ -13,6 +13,8 @@ ROOT=config.DATA_ROOT; NX=4088; PAD=20
 wl_all=np.arange(1.00e4,1.93e4,2.0)/1e4
 def exposures():
     """exposure id -> (roll_ref, target ra/dec of the pointing) from the L2 headers (one SCA per exposure is enough)"""
+    if config.SIM=="flight":   # header pointing (PA = pa_aperture + 60, WFI_CEN target); per-unit alignment is applied in locate()
+        from rdt import flight; return flight.exposures()
     out={}
     for d in sorted(glob.glob(f"{ROOT}/r*_0001")):
         E=os.path.basename(d); f=glob.glob(f"{d}/{E}_wfi01_grism_cal.asdf") or glob.glob(f"{d}/{E}_wfi*_grism_cal.asdf")
@@ -22,10 +24,12 @@ def exposures():
         out[E]=(roll if roll<180 else roll-360 if roll>350 else roll,tra,tdec)
     return out
 def locate(T,exps=None,scas=range(1,19)):
-    exps=exps or exposures(); be=G.V08Backend(); rows=[]
+    exps=exps or exposures(); be=G.Backend(); rows=[]
     for E,(roll,tra,tdec) in exps.items():
         pointing=(tra,tdec,roll)
         for sca in scas:
+            if config.SIM=="flight":
+                from rdt import flight; pointing=flight.unit_pointing(E,sca)
             ch={o:G.Chain(be,sca,pointing,order=o) for o in ("0","1","2")}
             xa,ya=ch["1"].anchor(T.ra.values,T.dec.values)
             for k,(i,q) in enumerate(T.iterrows()):

@@ -6,20 +6,25 @@ Same selection as the inline builder that made r3_sources_wfi05_exp001.parquet (
 writes r3_sources_<roll>_wfi<SCA>.parquet (columns ra, dec, segment_flux, fluxfrac_radius_50, segment_area,
 semimajor, mag, star, xa, ya, on_sca).
 """
-import numpy as np, glob, re, pyarrow.parquet as pq, pandas as pd, asdf
+import os, numpy as np, glob, re, pyarrow.parquet as pq, pandas as pd, asdf
 from rdt import geometry as G, forward_star as F
 ROOT=F.ROOT; E=F.E; SCA=F.SCA; NX=4088
 
 def main():
-    seen={}
-    for c in glob.glob(f"{ROOT}/r*/*_f158_cat.parquet"): seen.setdefault(re.search(r"(010p00x\d+y\d+)",c).group(1),c)
-    L=pd.concat([pq.read_table(c,columns=["ra","dec","segment_flux","fluxfrac_radius_50","segment_area","semimajor"]).to_pandas() for c in seen.values()],ignore_index=True)
-    L["mag"]=31.4-2.5*np.log10(L.segment_flux.clip(1)); L["star"]=L.fluxfrac_radius_50<0.333
-    be=G.V08Backend(); ch=G.Chain(be,SCA,F.POINTING,order="1")
-    with asdf.open(f"{ROOT}/{E}/{E}_wfi{SCA:02d}_grism_cal.asdf",lazy_load=True,memmap=True,ignore_missing_extensions=True) as af:
+    if F.SIM=="flight":   # one catalogue for the field, star flag from the catalogue itself
+        from rdt import flight
+        L=flight.catalog(); L["mag"]=31.4-2.5*np.log10(L.segment_flux.clip(1)); L["star"]=L["star"].astype(bool)
+        L=L[L.mag<float(os.environ.get("CAT_MAGLIM","25"))].reset_index(drop=True)
+    else:
+        seen={}
+        for c in glob.glob(f"{ROOT}/r*/*_f158_cat.parquet"): seen.setdefault(re.search(r"(010p00x\d+y\d+)",c).group(1),c)
+        L=pd.concat([pq.read_table(c,columns=["ra","dec","segment_flux","fluxfrac_radius_50","segment_area","semimajor"]).to_pandas() for c in seen.values()],ignore_index=True)
+        L["mag"]=31.4-2.5*np.log10(L.segment_flux.clip(1)); L["star"]=L.fluxfrac_radius_50<0.333
+    be=G.Backend(); ch=G.Chain(be,SCA,F.POINTING,order="1")
+    with asdf.open(F.l2_path(E,SCA),lazy_load=True,memmap=True,ignore_missing_extensions=True) as af:
         m=af.tree["roman"]["meta"]; v=np.array(re.findall(r"[-+]?\d+\.\d+",m["wcsinfo"]["s_region"]),float).reshape(-1,2)
         roll_ref=float(m["wcsinfo"]["roll_ref"])
-    if abs(((roll_ref-F.ROLL)+180)%360-180)>0.01: raise SystemExit(f"UNIT_ROLL={F.ROLL} but the L2 roll_ref is {roll_ref:.3f}")
+    if F.SIM!="flight" and abs(((roll_ref-F.ROLL)+180)%360-180)>0.01: raise SystemExit(f"UNIT_ROLL={F.ROLL} but the L2 roll_ref is {roll_ref:.3f}")
     pad=0.05; b=L[(L.ra>v[:,0].min()-pad)&(L.ra<v[:,0].max()+pad)&(L.dec>v[:,1].min()-pad)&(L.dec<v[:,1].max()+pad)].copy()
     xa,ya=ch.anchor(b.ra.values,b.dec.values); b["xa"]=xa; b["ya"]=ya
     dx,dy=ch.shifts(2044.,2044.,np.linspace(1.0,1.93,50)); ylo,yhi=np.nanmin(dy),np.nanmax(dy); xlo,xhi=np.nanmin(dx),np.nanmax(dx)

@@ -23,7 +23,7 @@ def main():
     for i,q in stars.iterrows():
         nb=src[(np.abs(src.xa-q.xa)<6)&(np.abs(src.ya-q.ya)<880)&(src.index!=i)&(src.mag<q.mag+3)]; keep.append(len(nb)==0)
     stars=stars[np.array(keep)]
-    be=G.V08Backend(); ch=G.Chain(be,SCA,F.POINTING,order="1"); wl=np.linspace(1.0,1.93,900)
+    be=G.Backend(); ch=G.Chain(be,SCA,F.POINTING,order="1"); wl=np.linspace(1.0,1.93,900)
     edges=np.linspace(-H,H,NB+1); xc=.5*(edges[:-1]+edges[1:]); prof=np.full((len(CLASSES),len(BANDS),NB),np.nan); nst=np.zeros((len(CLASSES),len(BANDS)),int); nrow=np.zeros_like(nst)
     with asdf.open(F.l2_path(E,SCA),lazy_load=True,memmap=True,ignore_missing_extensions=True) as af:
         data=af.tree["roman"]["data"]; dq=af.tree["roman"]["dq"]; bg=float(np.median(np.asarray(data[1800:1900:7,1800:1900:7],np.float32)))
@@ -48,7 +48,9 @@ def main():
                 if not SX: continue
                 X=np.concatenate(SX); V=np.concatenate(SV); idx=np.digitize(X,edges)-1
                 p=np.array([np.median(V[idx==k]) if (idx==k).sum()>=10 else np.nan for k in range(NB)])
-                g_=np.isfinite(p); p=np.interp(xc,xc[g_],p[g_]); p=np.clip(p,0,None); prof[ci,bi]=p/p.sum(); nst[ci,bi]=ns; nrow[ci,bi]=len(SX)
+                g_=np.isfinite(p)
+                if g_.sum()<3: continue   # too few rows for this (class, band): leave it undefined, like a class without stars
+                p=np.interp(xc,xc[g_],p[g_]); p=np.clip(p,0,None); prof[ci,bi]=p/p.sum(); nst[ci,bi]=ns; nrow[ci,bi]=len(SX)
     np.savez(f"empirical_profiles_{F.UNIT}.npz",x=xc,prof=prof,class_edges=np.array(CLASSES),band_edges=np.array(BANDS),n_stars=nst,n_rows=nrow)
     print(f"{'class':>10s} "+" ".join(f"{lo:.2f}-{hi:.2f}um".rjust(13) for lo,hi in BANDS)+"   (FWHM px / n stars / n rows)")
     for ci,(mlo,mhi) in enumerate(CLASSES):

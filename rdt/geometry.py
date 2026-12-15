@@ -184,6 +184,66 @@ class AxeConfBackend:
         return float(lam.min()), float(lam.max())
 
 
+class PolyBackend:
+    """The 2026-12 flight optical model (``rdt/optmodel``: numpy, float64; IPAC/SSC delivery with a per-SCA chip
+    distortion polynomial), selected with ``RDT_OPTMODEL=poly`` (or a path to another YAML of the same format).
+
+    * anchor: the source's reference SCA position in *flight* pixels, ``convert_fpa_to_sca(..., distortion=True)`` of
+      the tangent-plane position. The pointing is (ra, dec, PA) of WFI_CEN with **PA = pa_aperture** (focal_pa = 0),
+      NOT pa_aperture + 60 as for v0.8 (``flight.PA_OFFSET`` follows the backend).
+    * shifts: anchor -> FPA (distortion removed) -> order map + curvature/dispersion polynomials in MPA mm -> SCA pixels
+      with the distortion applied, minus the anchor. Same call signature as V08Backend (scalar xa, ya; wl array).
+    With the header pointing alone this places the A3128 order-1 traces to a few px (per-SCA offsets -3.7..+2.0 px
+    across, < 1.5 px along; 0.5 px scatter within a unit), against tens of px for v0.8.
+    """
+
+    name = "poly"
+    #: the chip-distortion polynomials are only used within this many px of the detector. They stay below 70 px there, but
+    #: grow to 1e4 px further out and fold sources ~8000+ px away back onto the chip (SCA 1, 8, 9, 10). Farther sources
+    #: keep their undistorted position, which is off the chip, so every "is it on the detector" cut rejects them.
+    FOLD_MARGIN = 2500.0
+
+    def __init__(self, model_path=None):
+        import os, warnings
+        from rdt.optmodel.optical_model import RomanOpticalModel as _ROM
+        import rdt.optmodel as _pkg
+        env = os.environ.get("RDT_OPTMODEL", "poly")
+        path = model_path or (env if os.path.exists(env) else os.path.join(os.path.dirname(_pkg.__file__), "roman_wfi_grism_optmodel_poly_new3.yaml"))
+        self.model = _ROM(str(path)); self.co = self.model.coords; self.path = str(path)
+        self._tw = float(self.model.wl_reference)
+
+    def anchor(self, sca, ra, dec, pointing):
+        ra = np.asarray(ra, np.float64).ravel(); dec = np.asarray(dec, np.float64).ravel()
+        xf, yf = self.co.calculate_fpa_pos(ra, dec, float(pointing[0]), float(pointing[1]), float(pointing[2]))
+        xs, ys = (np.asarray(v, float).ravel() for v in self.co.convert_fpa_to_sca(xf, yf, int(sca), distortion=False))
+        near = (np.abs(xs - 2044) < 2044 + self.FOLD_MARGIN) & (np.abs(ys - 2044) < 2044 + self.FOLD_MARGIN)
+        if near.any(): xs[near], ys[near] = self.co.apply_chip_distortion(xs[near], ys[near], int(sca))
+        return xs, ys
+
+    def shifts(self, sca, order, xa, ya, wl):
+        wl = np.asarray(wl, float).ravel(); sca = int(sca); order = str(order); M = self.model
+        xf, yf = self.co.convert_sca_to_fpa(np.atleast_1d(float(xa)), np.atleast_1d(float(ya)), sca)
+        xm, ym = M.get_map_coords(xf, yf, order=order); crv, ids = M.get_trace_coeffs(xf, yf, order=order)
+        delx, dely = M._eval_beam_coeff(crv, ids, wl=wl)
+        xs, ys = self.co.convert_mpa_to_sca(xm[0] + delx[:, 0], ym[0] + dely[:, 0], sca, distortion=True)
+        return np.asarray(xs, float) - float(xa), np.asarray(ys, float) - float(ya)
+
+
+def backend_name():
+    """'poly' (new flight model) or 'v0.8'. Default: poly for SIM=flight, v0.8 otherwise; override with RDT_OPTMODEL
+    (= v0.8 | poly | path to a YAML in the poly format)."""
+    import os
+    v = os.environ.get("RDT_OPTMODEL", "")
+    if v in ("v0.8", "v08"): return "v0.8"
+    if v: return "poly"
+    return "poly" if config.SIM == "flight" else "v0.8"
+
+
+def Backend(**kw):
+    """The optical-model backend the pipeline runs with (see backend_name)."""
+    return PolyBackend(**kw) if backend_name() == "poly" else V08Backend(**kw)
+
+
 # Back-compat alias: the name used before backends existed.
 RomanOptics = V08Backend
 

@@ -5,13 +5,13 @@ Cost ~7 min and ~2 GB per unit; worth it when many targets fall on the same unit
 """
 import os, sys, subprocess, time, pandas as pd
 from rdt import targets_locate as TL
-from rdt.targets_solve import ensure_profiles, PYGPU, NX
+from rdt.targets_solve import ensure_profiles, PYGPU, NX, unit_tag
 def main(tags):
     os.makedirs(os.environ.get("UNITCACHE_DIR","unit_bases"),exist_ok=True); ex=TL.exposures()
     for tag in tags:
         out=f"{os.environ.get('UNITCACHE_DIR','unit_bases')}/bases_unit_{tag}.npz"
         if os.path.exists(out): print(tag,"cached"); continue
-        Eid=[e for e in ex if e[16:20]==tag[:4]][0]; roll=float(ex[Eid][0]); sca=int(tag[-2:]); t0=time.time()
+        Eid=[e for e in ex if unit_tag(e,int(tag[-2:]))==tag][0]; roll=float(ex[Eid][0]); sca=int(tag[-2:]); t0=time.time()
         src=f"r3_sources_{tag}.parquet"
         if not os.path.exists(src): raise SystemExit(f"{src} missing: run targets_window first (it builds the unit tables)")
         S=pd.read_parquet(src); S=S.assign(unit_src=S.index.values); tmp=f"{src}.tmp{os.getpid()}.parquet"; S.to_parquet(tmp)

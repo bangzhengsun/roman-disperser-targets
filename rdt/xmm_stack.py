@@ -30,7 +30,7 @@ def unit_arrays(d):
         if c is not None: m_of_cat[int(c)]=m
     pointing=(float(os.environ.get("UNIT_RA_"+t,np.nan)) if False else None)
     h=fits.getheader(f"{config.XMM_ROOT}/out_model/{r.exposure}/grism_{r.exposure}_detSCA{int(r.sca):02d}.fits")
-    ch=G.Chain(G.V08Backend(),int(r.sca),(h["WFICENRA"],h["HIERARCH WFICENDEC"],h["WFICENPA"]),order="1")
+    ch=G.Chain(G.Backend(),int(r.sca),(h["WFICENRA"],h["HIERARCH WFICENDEC"],h["WFICENPA"]),order="1")
     nm=len(off)-1; order=np.argsort(me,kind="stable"); me_s=me[order]; bounds=np.searchsorted(me_s,np.arange(-1,nm+1))   # entries of master m: order[bounds[m+1]:bounds[m+2]] (sized by the master count, not by the max index present)
     return dict(tag=t,J=J,wl=J["wl_c"],spec=J["spec_free"].item(),err=J["err_free"].item(),data=data,model=model,good=good,w=w,bkg=bkg,fi=fi,fv=fv,xe=xe,me=me,valid=valid,cole=cole,
                 m_of_cat=m_of_cat,Wsrc=Wsrc,ch=ch,bincol=Z["bin"],mcol=mcol,order=order,bounds=bounds)

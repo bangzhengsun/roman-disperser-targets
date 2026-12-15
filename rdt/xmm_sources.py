@@ -26,7 +26,7 @@ def main():
         catalog_index=idx,z_obs=M.z_obs.values,n=np.where(star,0.0,M.n.values),pa=M.pa.values,ba=M.ba.values,re=np.where(star,0.0,M.half_light_radius.values),
         hp_uniq=M.hp_uniq.values,hp_row=M.hp_row.values,sed_index=M.sed_index.values,flux_scale=M.flux_scale.values,on_order0=on0,on_order1=on1,on_order2=on2))
     out["mag"]=31.4-2.5*np.log10(out.segment_flux.clip(1e-30))
-    be=G.V08Backend(); ch=G.Chain(be,SCA,F.POINTING,order="1"); xa,ya=ch.anchor(out.ra.values,out.dec.values); out["xa"]=xa; out["ya"]=ya
+    be=G.Backend(); ch=G.Chain(be,SCA,F.POINTING,order="1"); xa,ya=ch.anchor(out.ra.values,out.dec.values); out["xa"]=xa; out["ya"]=ya
     d=np.hypot(xa-S.xsca.values,ya-S.ysca.values); print(f"anchor vs simulator xsca/ysca: max {np.nanmax(d):.2e} px")
     out["on_sca"]=(out.xa>=1)&(out.xa<=NX)&(out.ya>=1)&(out.ya<=NX)
     n0=len(out); keep=(out.mag<=MAGCUT)&(out.on_order1|(out.star&(out.mag<20.5)))   # orders 0/2 are rendered for bright stars only

@@ -27,10 +27,23 @@ SIM=config.SIM; XMM_ROOT=config.XMM_ROOT
 if SIM=="xmm": ROOT=XMM_ROOT
 E=os.environ.get("UNIT_E","r0001601001001001001_0001"); SCA=int(os.environ.get("UNIT_SCA","5")); ROLL=float(os.environ.get("UNIT_ROLL","0")); NX=4088
 POINTING=(float(os.environ.get("UNIT_RA","10.0")),float(os.environ.get("UNIT_DEC","0.0")),ROLL)
-def unit_tag(E,sca): return (f"p{E.split('.')[1]}_wfi{sca:02d}" if SIM=="xmm" else f"{E[-9:-5]}_wfi{sca:02d}")
+if SIM=="flight":
+    # flight data: the unit's effective pointing comes from the alignment table (rdt.align), not from UNIT_ROLL
+    from rdt import flight as _FL
+    ROOT=_FL.ROOT
+    if "UNIT_E" in os.environ: POINTING=_FL.unit_pointing(E,SCA,aligned=os.environ.get("RDT_NOALIGN","0")!="1"); ROLL=POINTING[2]
+def unit_tag(E,sca):
+    if SIM=="flight": return _FL.unit_tag(E,sca)
+    return (f"p{E.split('.')[1]}_wfi{sca:02d}" if SIM=="xmm" else f"{E[-9:-5]}_wfi{sca:02d}")
 def l2_path(E,sca,root=None):
     root=root or ROOT
+    if SIM=="flight": return _FL.l2_path(E,sca,root)
     return f"{root}/out_l2/{E}/grism_{E}_detSCA{sca:02d}_l2.asdf" if SIM=="xmm" else f"{root}/{E}/{E}_wfi{sca:02d}_grism_cal.asdf"
+def pointing_of(E,sca,roll):
+    """(ra, dec, PA) the v0.8 model needs for one unit: (10, 0, roll) in the October simulation, the aligned effective
+    pointing of the unit for flight data."""
+    if SIM=="flight": return _FL.unit_pointing(E,sca,aligned=os.environ.get("RDT_NOALIGN","0")!="1")
+    return (float(os.environ.get("UNIT_RA","10.0")),float(os.environ.get("UNIT_DEC","0.0")),float(roll))
 UNIT=unit_tag(E,SCA)
 NAT=0.11; NATC=0.055; FINE=3; H=8.0; NBIN=64; AX_X,AX_Y=-149.37+ROLL,-60.65+ROLL   # measured on 1001/WFI05 (roll 0); gwcs confirms +roll for the others
 import os
@@ -78,11 +91,14 @@ def repair_cut(cut,wcut,ecut):
         pad=np.pad(np.where(g,out,np.nan),1,mode="edge"); win=sliding_window_view(pad,(3,3)); filled=np.nanmedian(win.reshape(win.shape[0],win.shape[1],-1),axis=2)
         can=bad&np.isfinite(filled); out[can]=filled[can]; bad&=~can; it+=1
     return out,n
-def stamp_from_coadd(D,w,ra,dec,hy=None,W=None,E=None):
+def stamp_from_coadd(D,w,ra,dec,hy=None,W=None,E=None,ux=None,uy=None,natc=None):
     hy=HY if hy is None else int(hy)
-    """stamp[j,i]: j along y (1 px, -HY..HY), i across x (1/FINE px, -HX..HX); unit sum; centred on the catalogue position."""
-    ux=np.array([np.sin(np.radians(AX_X)),np.cos(np.radians(AX_X))])*NAT/3600
-    uy=np.array([np.sin(np.radians(AX_Y)),np.cos(np.radians(AX_Y))])*NAT/3600
+    """stamp[j,i]: j along y (1 px, -HY..HY), i across x (1/FINE px, -HX..HX); unit sum; centred on the catalogue position.
+    ux, uy: sky displacement (east, north) [deg] per detector pixel along x and y; default = the simulation's measured
+    axes (AX_X, AX_Y, 0.11"/px). Flight data pass the unit's own axes (flight.detector_axes). natc: image pixel scale."""
+    natc=NATC if natc is None else natc
+    ux=np.array([np.sin(np.radians(AX_X)),np.cos(np.radians(AX_X))])*NAT/3600 if ux is None else np.asarray(ux,float)
+    uy=np.array([np.sin(np.radians(AX_Y)),np.cos(np.radians(AX_Y))])*NAT/3600 if uy is None else np.asarray(uy,float)
     gi=np.arange(-HX,HX+1e-9,1/FINE); gj=np.arange(-hy,hy+1,1.0); II,JJ=np.meshgrid(gi,gj)
     dra=(II*ux[0]+JJ*uy[0])/np.cos(np.radians(dec)); ddec=II*ux[1]+JJ*uy[1]
     px,py=w.xy(ra+dra,dec+ddec); x0,y0=int(px.min())-3,int(py.min())-3; x1,y1=int(px.max())+4,int(py.max())+4
@@ -91,7 +107,7 @@ def stamp_from_coadd(D,w,ra,dec,hy=None,W=None,E=None):
     if REPAIR:
         cut,_=repair_cut(cut,np.asarray(W[y0:y1,x0:x1],np.float32) if W is not None else None,np.asarray(E[y0:y1,x0:x1],np.float32) if E is not None else None)
     cut=cut-np.median(np.r_[cut[0],cut[-1],cut[:,0],cut[:,-1]])
-    st=map_coordinates(cut,[py-y0,px-x0],order=3,mode="constant",cval=0.0)*(NAT/NATC)**2/FINE   # flux per (1 px x 1/FINE px) cell
+    st=map_coordinates(cut,[py-y0,px-x0],order=3,mode="constant",cval=0.0)*(NAT/natc)**2/FINE   # flux per (1 px x 1/FINE px) cell
     return np.clip(st,0,None), gi, gj
 
 # ---- analytic stamps from the truth catalogue (XMM sims: no imaging). Same conventions as roman_disperser/sersic.py:
@@ -192,7 +208,7 @@ def main():
         r=af.tree["roman"]; rs=af.tree["romanisim"]; data=r["data"]
         pointing=(float(rs["radec"][0]),float(rs["radec"][1]),float(rs["roll"])+60.0)
         bg=float(np.median(np.asarray(data[1800:1900:7,1800:1900:7],np.float32)))
-        be=G.V08Backend(); ch=G.Chain(be,SCA,pointing,order="1")
+        be=G.Backend(); ch=G.Chain(be,SCA,pointing,order="1")
         DX={l:[] for l in labels}; DV={l:[] for l in labels}; MX={l:[] for l in labels}; MV={l:[] for l in labels}; nst=0
         affs={}; coadds={}
         for _,q in stars.iterrows():

@@ -104,7 +104,7 @@ def product(windows,tid,be):
 
     return row
 def main(windows,ids):
-    be=G.V08Backend(); rows=[product(windows,t,be) for t in ids]; T=pd.DataFrame(rows)
+    be=G.Backend(); rows=[product(windows,t,be) for t in ids]; T=pd.DataFrame(rows)
     f=os.environ.get("TOUT","targets_out")+"/summary.parquet"
     if os.path.exists(f): old=pd.read_parquet(f); T=pd.concat([old[~old.id.isin(T.id)],T],ignore_index=True)
     T.to_parquet(f,index=False); print(T.to_string(index=False))

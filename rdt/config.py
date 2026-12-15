@@ -21,7 +21,7 @@ OCT_ROOT = os.environ.get("RDT_DATA_ROOT", "/mnt/Data_Analysis_1/GRS_Roman-sim/R
 XMM_ROOT = os.environ.get("XMM_ROOT", "/mnt/hamstar_data01/roman_grs_sims/20261201_xmm-lss-fixes1/sims-36")
 XMM_CATALOGS = os.environ.get("XMM_CATALOGS", os.path.join(os.path.dirname(XMM_ROOT), "catalogs"))
 XMM_CAT = os.environ.get("XMM_CAT", os.path.join(XMM_CATALOGS, "metadata.parquet"))
-DATA_ROOT = XMM_ROOT if SIM == "xmm" else OCT_ROOT
+DATA_ROOT = XMM_ROOT if SIM == "xmm" else OCT_ROOT   # SIM=flight: OCT_ROOT (= RDT_DATA_ROOT) is the directory of MAST L2 files, see rdt/flight.py
 
 #: interpreter used for the base builder (``rdt.r3_bases_gpu``); a CUDA-enabled jax makes it ~10x faster, but the
 #: same interpreter works (CPU jax). Must be able to ``import rdt`` and the roman_disperser used here (PYTHONPATH).

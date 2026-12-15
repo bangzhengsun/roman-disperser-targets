@@ -6,7 +6,38 @@ Euclid slitless forward model to Roman), packaged for use on flight data. Positi
 roman_disperser v0.8 optical model evaluated with roman_disperser's current position chain (SCA-local float32 trace,
 float64 source positions; `rdt/geometry.py`).
 
-Private; code only. No data, catalogues or PSF caches are tracked.
+Code plus small calibration tables. No images, spectra, catalogues or PSF caches are tracked.
+
+## Quick start: coordinates in, spectra out (flight data)
+
+```bash
+cp scripts/env.flight.example.sh env.sh && source env.sh          # paths to the L2 files, the catalogue, the model data
+python -m rdt.extract --ra 52.70000 --dec -52.60000 --id mytarget --out spectra/
+python -m rdt.extract targets.csv --out spectra/ --nproc 6        # csv columns: id, ra, dec [deg]
+```
+
+```python
+from rdt.extract import extract
+r = extract(52.70000, -52.60000)      # r["wl"] [um], r["flam"], r["flam_err"] [1e-17 erg/s/cm2/A], r["sci"] (2D), ...
+```
+
+Per target: `<id>.fits` (SPEC1D table with the calibrated spectrum, all exposures and each PA; 2D stack, error, number of
+exposures, subtracted contamination, 2D stack per PA), `<id>.png`, and one line in `summary.csv` (also for positions that
+no exposure covers). The steps and caveats are in the docstring of `rdt/extract.py`:
+
+- **Optical model**: the 2026-12 flight model (`rdt/optmodel`, polynomial trace + per-SCA chip distortion), the default
+  for `SIM=flight`. `RDT_OPTMODEL=v0.8` selects the old one. The distortion polynomials are used only within 2500 px of a
+  detector: farther out they fold distant sources back onto the chip.
+- **Alignment**: one effective pointing per (exposure, SCA) from stars (`rdt.align`). The table of programme 1061 (A3128,
+  324 frames) ships with the package. For any other data run `python -m rdt.align all` first and run the extraction from
+  the directory with `align_poly.parquet`, or point `RDT_ALIGN` to it. Frames without an entry use the header pointing,
+  which is off by ~1 px, with a warning.
+- **Cleaning and stacking**: catalogue-based subtraction of the neighbours' orders 0/1/2 scaled per cutout, column-wise
+  background, median stack (all, and per PA). Neighbours' emission lines are not modelled: check that a line is in both PAs.
+- **Calibration**: in-flight sensitivity (about 0.69 of the pre-flight curve in F158) and an aperture correction that
+  depends on the half-light radius.
+
+This is a direct extraction. The joint forward-model solve described below (`rdt.targets_run`) is a separate, much slower route.
 
 ## What it does
 
@@ -39,7 +70,7 @@ window: `scripts/run_unit_full.sh`.
 ## Install
 
 ```bash
-# 1. roman_disperser (GRS PIT, private) at main >= d283a67 (2026-11-07; provides optical_model_jax.trace_sca)
+# 1. roman_disperser (GRS PIT) at main >= d283a67 (2026-11-07; provides optical_model_jax.trace_sca)
 git clone https://github.com/roman-grs-pit/roman_disperser && pip install -e roman_disperser   # + hydrate its data
 # 2. this package
 pip install -e .
@@ -62,23 +93,21 @@ Site paths come from `rdt/config.py` (env `RDT_DATA_ROOT`, `SIM`, `XMM_ROOT`, `P
 per-module environment variables listed in each module's docstring (`MAGLIM`, `CAL`, `GROW`, `GROWPAD`, `CURV_HY`,
 `STACK`, `PRIOR_FRAC`, `MODELERR`, `NPASS`, `LINE_SN`, ...). Defaults are the values validated on the simulations.
 
-## Data layer and what flight data still need
+## Data layers
 
-`SIM=oct` reads romancal-style L2 exposures (`<E>/<E>_wfi<nn>_grism_cal.asdf`: data, err, dq, `meta.wcsinfo.roll_ref`,
-`meta.pointing`) with F158 coadds and L4 catalogues alongside; `SIM=xmm` reads the XMM-LSS simulation and uses
-analytic stamps from the truth catalogue. Flight data will use the `oct` layout. Not yet implemented, in order of need:
+`SIM=flight` reads MAST L2 files (`<E>_wfi<nn>_grism_cal.asdf`), one source catalogue (parquet) and, for the forward-model
+route, one direct-image mosaic; the formats are in `rdt/flight.py`. `SIM=oct` reads romancal-style simulated L2 exposures
+with F158 coadds and L4 catalogues alongside; `SIM=xmm` reads the XMM-LSS simulation and uses analytic stamps from the
+truth catalogue.
 
-1. **Astrometric alignment** per (exposure, SCA): fit (ΔRA, ΔDec, ΔPA) from bright-star zeroth orders and trace
-   cross-dispersion positions against the catalogue before building bases. The chain assumes the header pointing is
-   exact (0.01° in PA = 0.15 px over a trace; 1 px = 11 Å).
-2. Imaging stamps from the flight L3/L4 products (coadd + catalogue conventions of `forward_star.stamp_from_coadd`
-   were set on the October 2026 simulation).
-3. Galaxy zeroth orders (only bright stars' orders 0/2 are modelled).
-4. Sensitivity and PSF caches matching the flight calibration (currently roman_disperser's vendored tables and STPSF).
+Not implemented: emission lines of neighbours in the contamination model of `rdt.extract`; galaxy zeroth orders in the
+forward-model route (only bright stars' orders 0/2); a sensitivity curve per SCA in the calibration of `rdt.extract` (the
+single curve differs from the individual SCAs by -12 to +20 %).
 
 ## Geometry
 
-`rdt.geometry.V08Backend` is the only place detector positions are computed. `anchor` is the undispersed source
+`rdt.geometry` is the only place detector positions are computed: `PolyBackend` (flight model) and `V08Backend`; `Backend()`
+returns the one in use. For `V08Backend`, `anchor` is the undispersed source
 position (`optical_model_jax.get_sca_pos_f64`, float64), `shifts` the per-wavelength displacement from it
 (`optical_model_jax.trace_sca`, the production renderer's arithmetic). `mode="legacy"` reproduces the old chain; the two
 agree to < 5e-3 px (`tests/test_geometry_chain.py`). Conventions (1-indexed SCA pixels, dispersion along +y, model
